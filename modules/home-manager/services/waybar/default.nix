@@ -174,7 +174,11 @@ in {
         temperature = {
           interval = 10;
           tooltip = false;
-          hwmon-path = "/sys/class/hwmon/hwmon1/temp1_input";
+          hwmon-path-abs = [
+            "/sys/devices/platform/coretemp.0/hwmon"
+            "/sys/devices/platform/k10temp/hwmon"
+          ];
+          input-filename = "temp1_input";
           critical-threshold = 82;
           format-critical = "{icon} {temperatureC}°C";
           format = "󰈸 {temperatureC}°C";

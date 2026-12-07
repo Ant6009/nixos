@@ -52,6 +52,14 @@ in {
           lines = 3;
         };
       }
+      {
+        # ThinkPad T490 brightness keys. Kept host-specific so Rocinante
+        # (no backlight device) does not get useless binds.
+        xdg.configFile."hypr/hyprland.lua".text = inputs.nixpkgs.lib.mkAfter ''
+          hl.bind("XF86MonBrightnessUp", hl.dsp.exec_cmd("brightnessctl set +5%"))
+          hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd("brightnessctl set 5%-"))
+        '';
+      }
     ];
     hardwareModules = [
       inputs.hardware.nixosModules.lenovo-thinkpad-t490
