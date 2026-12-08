@@ -18,11 +18,15 @@ in {
     inherit userConfig;
     extraNixosModules = [
       {
+        # Razorback does not use IPv6.
+        networking.enableIPv6 = false;
+      }
+      {
         # CapsLock: Control when held, Escape when tapped.
         services.keyd = {
           enable = true;
           keyboards.default = {
-            ids = [ "*" ];
+            ids = ["*"];
             settings = {
               main.capslock = "overload(control, esc)";
             };
