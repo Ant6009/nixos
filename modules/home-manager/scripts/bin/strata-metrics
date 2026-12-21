@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # strata-metrics - waybar feed for the inference engine on donnager.
-# Legacy filename retained: it now selects Maya (8080) first, then Strata (8081).
+# Legacy filename retained: it selects Maya (8080), Strata (8081), then Nemo (8082).
 #
 # One state fetch is shared by every bar module, so the five modules cost at
-# most two HTTP requests per TTL (one per engine).
+# most three HTTP requests per TTL (one per engine).
 #
 # Usage: strata-metrics [identity|decode|prefill|gpu|power|status|raw]
 # Each subcommand prints one waybar custom-module JSON object:
@@ -11,8 +11,10 @@
 #
 # Env: MAYA_URL (default http://192.168.68.128:8080)
 #      STRATA_URL (default http://192.168.68.128:8081)
+#      NEMO_URL (default http://192.168.68.128:8082)
 #      MAYA_API_KEY (default: .maya.key from ~/.pi/agent/auth.json)
 #      STRATA_API_KEY (default: .strata.key from ~/.pi/agent/auth.json)
+#      NEMO_API_KEY (default: the Maya key)
 #      INFERENCE_TTL or STRATA_TTL (cache seconds, default 2)
 
 set -uo pipefail
@@ -25,9 +27,11 @@ AUTH="$HOME/.pi/agent/auth.json"
 
 MAYA_URL="${MAYA_URL:-http://192.168.68.128:8080}"
 STRATA_URL="${STRATA_URL:-http://192.168.68.128:8081}"
+NEMO_URL="${NEMO_URL:-http://192.168.68.128:8082}"
 MAYA_KEY="${MAYA_API_KEY:-$(jq -r '.maya.key // ""' "$AUTH" 2>/dev/null)}"
 STRATA_KEY="${STRATA_API_KEY:-$(jq -r '.strata.key // ""' "$AUTH" 2>/dev/null)}"
-OFFLINE_TIP="Neither Maya ($MAYA_URL) nor Strata ($STRATA_URL) answered /metrics"
+NEMO_KEY="${NEMO_API_KEY:-$MAYA_KEY}"
+OFFLINE_TIP="Neither Maya ($MAYA_URL), Strata ($STRATA_URL), nor Nemo ($NEMO_URL) answered /metrics"
 
 mkdir -p "$CACHE_DIR"
 
@@ -43,20 +47,85 @@ fetch_metrics() {
   jq -e 'has("engine") and has("live") and has("hardware")' "$out" >/dev/null
 }
 
+# Nemo exposes Prometheus text instead of the JSON returned by Maya/Strata.
+# Normalize the fields used by the existing Waybar parser.
+nemo_to_json() {
+  jq -Rn '
+    [inputs] as $lines |
+    def value($name):
+      (try (($lines |
+        map(select(startswith($name + " ") or startswith($name + "{"))) |
+        .[0] | split(" ") | .[-1] | tonumber
+      )) catch 0);
+    (if value("llamacpp:requests_processing") > 0 then "busy" else "idle" end) as $state |
+    {
+      engine: {model: "nemochonk-nano"},
+      live: {
+        state: $state,
+        phase: $state,
+        tok_s: value("llamacpp:predicted_tokens_seconds"),
+        prefill_tok_s_mean: value("llamacpp:prompt_tokens_seconds")
+      },
+      hardware: {
+        tok_s_mean: value("llamacpp:predicted_tokens_seconds"),
+        gpu_temp: value("ninfer:gpu_temperature_celsius"),
+        gpu_power: value("ninfer:gpu_power_watts"),
+        gpu_power_limit: value("ninfer:gpu_power_limit_watts"),
+        gpu_util: value("ninfer:gpu_utilization_percent"),
+        gpu_mem_used: value("ninfer:gpu_memory_used_bytes"),
+        gpu_mem_total: value("ninfer:gpu_memory_total_bytes")
+      },
+      hardware_static: {gpu_name: "GPU"},
+      requests: [{
+        prompt_read: value("llamacpp:prompt_tokens_total"),
+        prompt_total: (
+          value("llamacpp:prompt_tokens_total") +
+          value("ninfer:reused_prompt_tokens_total")
+        ),
+        prompt_ms: (value("llamacpp:prompt_seconds_total") * 1000)
+      }],
+      totals: {
+        output_tokens: value("llamacpp:tokens_predicted_total"),
+        prompt_tokens: value("llamacpp:prompt_tokens_total")
+      }
+    }
+  ' "$1"
+}
+
+fetch_nemo_metrics() {
+  local url="$1" key="$2" out="$3"
+  curl -sf --max-time 2 -H "Authorization: Bearer $key" "$url/metrics" -o "$out" || return 1
+  for metric in \
+    llamacpp:predicted_tokens_seconds \
+    llamacpp:prompt_tokens_seconds \
+    ninfer:gpu_temperature_celsius \
+    ninfer:gpu_power_watts \
+    ninfer:gpu_power_limit_watts \
+    ninfer:gpu_utilization_percent \
+    ninfer:gpu_memory_used_bytes \
+    ninfer:gpu_memory_total_bytes
+  do
+    grep -q "^$metric[ {]" "$out" || return 1
+  done
+  nemo_to_json "$out"
+}
+
 refresh() {
   # -n: if another module is already fetching, everyone else just reuses the cache
   (
     flock -n 9 || exit 0
     local maya_tmp="$CACHE_DIR/maya.tmp"
     local strata_tmp="$CACHE_DIR/strata.tmp"
+    local nemo_tmp="$CACHE_DIR/nemo.tmp"
     local state_tmp="$CACHE_DIR/engine.tmp"
-    local maya_ok=false strata_ok=false
-    local engine=none label="" url="" metrics=null
+    local maya_ok=false strata_ok=false nemo_ok=false
+    local engine=none label="" url="" metrics=null nemo_metrics=""
 
-    rm -f "$maya_tmp" "$strata_tmp" "$state_tmp"
+    rm -f "$maya_tmp" "$strata_tmp" "$nemo_tmp" "$state_tmp"
 
     if fetch_metrics "$MAYA_URL" "$MAYA_KEY" "$maya_tmp"; then maya_ok=true; fi
     if fetch_metrics "$STRATA_URL" "$STRATA_KEY" "$strata_tmp"; then strata_ok=true; fi
+    if nemo_metrics="$(fetch_nemo_metrics "$NEMO_URL" "$NEMO_KEY" "$nemo_tmp")"; then nemo_ok=true; fi
 
     if [ "$maya_ok" = true ]; then
       engine="maya"
@@ -68,9 +137,14 @@ refresh() {
       label="STRATA"
       url="$STRATA_URL"
       metrics="$(cat "$strata_tmp")"
+    elif [ "$nemo_ok" = true ]; then
+      engine="nemo"
+      label="NEMO  "
+      url="$NEMO_URL"
+      metrics="$nemo_metrics"
     else
       # Keep the last good state so short outages do not blank all five slots.
-      rm -f "$maya_tmp" "$strata_tmp"
+      rm -f "$maya_tmp" "$strata_tmp" "$nemo_tmp"
       exit 0
     fi
 
@@ -81,6 +155,7 @@ refresh() {
       --arg url "$url" \
       --argjson maya_ok "$maya_ok" \
       --argjson strata_ok "$strata_ok" \
+      --argjson nemo_ok "$nemo_ok" \
       --argjson metrics "$metrics" \
       '{
         checked_at: $checked,
@@ -89,11 +164,12 @@ refresh() {
         url: $url,
         maya_ok: $maya_ok,
         strata_ok: $strata_ok,
+        nemo_ok: $nemo_ok,
         metrics: $metrics
       }' > "$state_tmp"; then
       mv -f "$state_tmp" "$CACHE"
     fi
-    rm -f "$maya_tmp" "$strata_tmp" "$state_tmp"
+    rm -f "$maya_tmp" "$strata_tmp" "$nemo_tmp" "$state_tmp"
   ) 9>"$LOCK"
 }
 
