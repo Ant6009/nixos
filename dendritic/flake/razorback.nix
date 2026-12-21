@@ -70,6 +70,11 @@ in {
       inputs.hardware.nixosModules.common-pc-ssd
       ../../hosts/razorback/hardware-configuration.nix
       {
+        # Force Synaptics touchpad intertouch.
+        boot.extraModprobeConfig = ''
+          options psmouse synaptics_intertouch=1
+        '';
+
         # T490 UHD 620 is Gen9: use the legacy compute runtime. Leave the
         # media runtime at the current default (OneVPL); intel-media-sdk is
         # marked insecure in nixpkgs.
