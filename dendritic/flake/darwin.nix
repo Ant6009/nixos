@@ -8,7 +8,7 @@
     email = "a.rivoire@ulster.ac.uk";
     fullName = "Antoine Rivoire";
     avatar = ../../files/avatar/face;
-    gitKey = "41647D6B470660D4";
+    gitKey = "8D87B2BF9A6847BAFBF27EF541647D6B470660D4";
   };
 in {
   # Parallel dendritic entry for the darwin work machine. The legacy

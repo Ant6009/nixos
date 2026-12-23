@@ -10,7 +10,7 @@
     email = "ant.rivoire@gmail.com";
     fullName = "Antoine Rivoire";
     avatar = ../../files/avatar/face;
-    gitKey = "E4B6639BFD0391F3";
+    gitKey = "F57767D9CD79515379A8E1ABE4B6639BFD0391F3";
   };
 in {
   flake.nixosConfigurations.rocinante = mkNixosHost {

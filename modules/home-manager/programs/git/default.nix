@@ -13,6 +13,7 @@
         Email = "ant.rivoire@gmail.com";
       };
       pull.rebase = "true";
+      push.gpgSign = false;
     };
   };
   programs.delta = {
