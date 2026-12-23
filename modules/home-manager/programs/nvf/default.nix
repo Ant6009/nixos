@@ -260,10 +260,11 @@ in {
         borders.enable = true;
         noice.enable = true;
         colorizer.enable = true;
-        breadcrumbs = {
-          enable = true;
-          navbuddy.enable = false;
-        };
+      };
+
+      statusline.lualine.integrations.breadcrumbs = {
+        nvim-navic.enable = true;
+        navbuddy.enable = false;
       };
 
       clipboard = {

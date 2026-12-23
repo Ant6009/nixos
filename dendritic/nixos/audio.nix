@@ -7,7 +7,7 @@
       alsa.enable = true;
       alsa.support32Bit = true;
       pulse.enable = true;
-      jack.enable = true;
+      # JACK clients should be launched with pw-jack from pipewire.jack.
     };
   };
 }

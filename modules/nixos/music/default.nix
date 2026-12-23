@@ -99,7 +99,7 @@
     alsa.enable = true;
     alsa.support32Bit = true;
     pulse.enable = true;
-    jack.enable = true;
+    # JACK clients should be launched with pw-jack from pipewire.jack.
   };
 
   # automount/unmount drives
@@ -156,6 +156,7 @@
     sox
     bc
     qjackctl
+    pipewire.jack
     alsa-utils
     ffmpeg
     bitwig-studio-latest

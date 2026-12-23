@@ -25,6 +25,7 @@
       sox
       bc
       qjackctl
+      pipewire.jack
       alsa-utils
       ffmpeg
       vcv-rack
